@@ -15,7 +15,8 @@
     STORIES      the car, plant and savings jar in the What If? Lab
     FLOWS        the ready-made tap patterns in Add It Up
     LESSONS      the worked examples in Learn
-    TIERS        where Easy, Medium and Challenge begin and end in Practice
+    DIFFICULTY   the Gentle, Standard and Stretch settings in Practice: where
+                 Easy, Medium and Challenge end, and how big the numbers get
     GENERATORS   the number ranges behind the 200 practice problems
     TEMPLATES    the wording of each problem and its three hints
     STORY_WORDS  the sentences behind the real-world story problems
@@ -190,6 +191,7 @@ svg.plot{display:block;width:100%;height:320px;font-family:var(--mono)}
 .seg button{min-height:42px;border:0;border-radius:9px;background:none;font-weight:500;font-size:14.5px;color:var(--soft)}
 .seg button[aria-pressed=true]{background:#fff;color:var(--ink);font-weight:600;box-shadow:var(--shadow)}
 .seg button:disabled{opacity:.5;cursor:not-allowed}
+.picks{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.picks .seg{margin:0;min-width:282px}.picks .btn{min-height:48px}
 .steps{list-style:none;margin:0;padding:0;display:grid;gap:6px}
 .steps li>button{width:100%;display:flex;gap:12px;align-items:center;text-align:left;min-height:46px;border:0;background:none;border-radius:11px;padding:8px 10px;font-weight:500;color:var(--soft)}
 .steps li>button:hover{background:var(--bg)}
@@ -305,7 +307,7 @@ svg.plot{display:block;width:100%;height:320px;font-family:var(--mono)}
 
 <!-- ===================== PRACTICE ===================== -->
 <main class="view" id="practice" role="tabpanel" aria-labelledby="tab-practice" hidden>
-  <div class="top"><div><h1>Practice</h1><p id="p-total"></p></div><button class="btn ghost" id="p-all" aria-expanded="false">All problems</button></div>
+  <div class="top"><div><h1>Practice</h1><p id="p-total"></p></div><div class="picks"><div class="seg" id="p-diff" role="group" aria-label="Difficulty"></div><button class="btn ghost" id="p-all" aria-expanded="false">All problems</button></div></div>
   <div class="tabs" id="p-tabs" style="--n:5"></div>
   <div class="card grid40" id="p-grid" hidden></div>
   <div class="work">
@@ -618,19 +620,33 @@ const FLOWS = [
 
    Every rule has the shape   output = m × input^p + b   (p is 1 or 2).
 
-   CAREFUL: changing SEED, a generator's number ranges, or the order of its
+   CAREFUL: changing a seed, a generator's number ranges, or the order of its
    choices gives her different problems under the same ids. Saved progress stays
    attached to the ids. Editing wording is always safe.
    ===================================================================== */
 const SEED = 20261223;
 const PER_MODULE = 40;
 
-/* DIFFICULTY TIERS. `to` is the last problem of the tier inside a module (1 to 40).
-   To make a module gentler, raise the first number: { to:16 } gives 16 easy ones. */
-const TIERS = [
-  { name:'Easy',      to:12 },
-  { name:'Medium',    to:28 },
-  { name:'Challenge', to:40 }
+const TIERS = ['Easy','Medium','Challenge'];
+
+/* ---------------------------------------------------------------------
+   DIFFICULTY: the control at the top of Practice. Each setting is its own set
+   of 200 problems with its own saved progress, so switching never mixes them up.
+
+   HOW TO ADJUST ONE
+     tiers  the last Easy, Medium and Challenge problem in each module of 40.
+            [20,36,40] means 20 easy, 16 medium and 4 challenge.
+     size   stretches or shrinks the biggest numbers (1 leaves them alone)
+     below  false keeps negative numbers out of Easy and Medium
+     seed   the starting point for the dice. A new seed gives a new set.
+     save   where progress is kept. Leave these alone.
+   Changing tiers, size, below or seed swaps the problems in that setting.
+   HOW TO ADD ONE: copy a line, and give it a new id, seed and save name.
+   --------------------------------------------------------------------- */
+const DIFFICULTY = [
+  { id:'gentle',   name:'Gentle',   note:'Smaller numbers, and no negatives until Challenge.', tiers:[20,36,40], size:.7,  below:false, seed:SEED+500009,  save:'practice-gentle' },
+  { id:'standard', name:'Standard', note:'A steady climb from one step to curves.',            tiers:[12,28,40], size:1,   below:true,  seed:SEED,         save:'practice' },
+  { id:'stretch',  name:'Stretch',  note:'Bigger numbers, and Challenge comes early.',         tiers:[4,16,40],  size:1.6, below:true,  seed:SEED+1000003, save:'practice-stretch' }
 ];
 
 /* Mulberry32: a tiny seeded random number generator. Same seed, same numbers. */
@@ -921,36 +937,38 @@ function findRule(R,xs){
 }
 
 /* ---------------------------------------------------------------------
-   GENERATORS. Each gets the dice d, the tier t (0 easy, 1 medium, 2 challenge)
-   and k (1 to 40). It returns { kind, sig, ...numbers }. `kind` names a template,
+   GENERATORS. Each gets the dice d, the tier t (0 easy, 1 medium, 2 challenge),
+   k (1 to 40) and L, the DIFFICULTY setting. up(L,9) is 9 scaled by L.size.
+   It returns { kind, sig, ...numbers }. `kind` names a template,
    `sig` is the fingerprint used to refuse repeats. Return null to roll again.
    This is where to change how big the numbers get.
    --------------------------------------------------------------------- */
+const up = (L,n) => Math.round(n*L.size);
 const sigOf = (...a) => a.map(v=>v&&v.m!==undefined?`${v.p},${v.m},${v.b}`:v).join('|');
 
-function genEval(d,t,k){
+function genEval(d,t,k,L){
   let R,x;
-  if(t===0){ x=d.int(1,10); R=k%2?{p:1,m:d.int(2,9),b:0}:{p:1,m:1,b:d.int(2,15)}; }
-  else if(t===1){ R={p:1,m:d.int(2,9),b:d.nz(-12,12)}; x=k%4===0?0:k%4===1?d.int(-6,-1):d.int(2,10); }
-  else if(k%3===0){ R={p:2,m:d.pick([1,2,3]),b:d.nz(-9,10)}; x=d.nz(-6,7); if(Math.abs(x)<2) return null; }
-  else if(k%3===1){ R={p:1,m:d.pick([.5,-.5,1.5,2.5]),b:d.nz(-8,10)}; x=d.int(2,12); }
-  else { R={p:1,m:-d.int(2,8),b:d.nz(-10,20)}; x=d.nz(-6,9); }
+  if(t===0){ x=d.int(1,up(L,10)); R=k%2?{p:1,m:d.int(2,up(L,9)),b:0}:{p:1,m:1,b:d.int(2,up(L,15))}; }
+  else if(t===1){ R={p:1,m:d.int(2,up(L,9)),b:d.nz(L.below?-up(L,12):1,up(L,12))}; x=k%4===0?0:k%4===1&&L.below?d.int(-6,-1):d.int(2,up(L,10)); }
+  else if(k%3===0){ R={p:2,m:d.pick([1,2,3]),b:d.nz(-9,10)}; x=d.nz(-6,up(L,7)); if(Math.abs(x)<2) return null; }
+  else if(k%3===1){ R={p:1,m:d.pick([.5,-.5,1.5,2.5]),b:d.nz(-8,10)}; x=d.int(2,up(L,12)); }
+  else { R={p:1,m:-d.int(2,up(L,8)),b:d.nz(-10,up(L,20))}; x=d.nz(-6,up(L,9)); }
   return { kind:'eval', R, x, sig:sigOf(R,x) };
 }
-function genReverse(d,t,k){
+function genReverse(d,t,k,L){
   let R,x;
-  if(t===0){ x=d.int(2,10); R=k%2?{p:1,m:d.int(2,9),b:0}:{p:1,m:1,b:d.int(2,15)}; }
-  else if(t===1){ R={p:1,m:d.int(2,8),b:d.nz(-12,12)}; x=k%4===0?d.int(-6,-1):k===13||k===22?0:d.int(2,10); }
-  else if(k%3===0){ R={p:2,m:d.pick([1,2,3]),b:d.nz(-9,12)}; x=d.int(2,9); }
-  else if(k%3===1){ R={p:1,m:d.pick([.5,.5,-.5]),b:d.nz(-8,10)}; x=2*d.int(1,8); }
-  else { R={p:1,m:-d.int(2,7),b:d.nz(-10,30)}; x=d.nz(-5,9); }
+  if(t===0){ x=d.int(2,up(L,10)); R=k%2?{p:1,m:d.int(2,up(L,9)),b:0}:{p:1,m:1,b:d.int(2,up(L,15))}; }
+  else if(t===1){ R={p:1,m:d.int(2,up(L,8)),b:d.nz(L.below?-up(L,12):1,up(L,12))}; x=k%4===0&&L.below?d.int(-6,-1):k===13||k===22?0:d.int(2,up(L,10)); }
+  else if(k%3===0){ R={p:2,m:d.pick([1,2,3]),b:d.nz(-9,12)}; x=d.int(2,up(L,9)); }
+  else if(k%3===1){ R={p:1,m:d.pick([.5,.5,-.5]),b:d.nz(-8,10)}; x=2*d.int(1,up(L,8)); }
+  else { R={p:1,m:-d.int(2,up(L,7)),b:d.nz(-10,up(L,30))}; x=d.nz(-5,up(L,9)); }
   return { kind:'reverse', R, x, sig:sigOf(R,x) };
 }
 const VIEWS_G = [ {x0:0,x1:10,y0:0,y1:10}, {x0:-8,x1:8,y0:-8,y1:8}, {x0:-10,x1:10,y0:-10,y1:10} ];
-function genGraph(d,t,k){
-  const view=VIEWS_G[t], inside=y=>y>=view.y0&&y<=view.y1; let R,x,kind;
+function genGraph(d,t,k,L){
+  const view=VIEWS_G[t===1&&!L.below?0:t], inside=y=>y>=view.y0&&y<=view.y1; let R,x,kind;
   if(t===0){ kind=['readY','plotPoint','readX','plotPoint'][k%4]; R=d.int(0,1)?{p:1,m:d.int(2,4),b:0}:{p:1,m:1,b:d.int(1,6)}; x=d.int(1,8); }
-  else if(t===1){ kind=['readY','plotPoint','readX','plotLine'][k%4]; R={p:1,m:d.pick([1,2,3]),b:d.nz(-6,6)}; x=d.int(-5,6); }
+  else if(t===1){ kind=['readY','plotPoint','readX','plotLine'][k%4]; R={p:1,m:d.pick([1,2,3]),b:L.below?d.nz(-6,6):d.int(1,4)}; x=d.int(L.below?-5:0,6); }
   else { kind=['plotLine','readY','plotPoint','plotLine','readX','plotPoint'][k%6];
     const curved=kind==='readY'||(kind==='plotPoint'&&k%4<2);
     R=curved?{p:2,m:d.pick([1,1,-1,.5]),b:d.nz(-8,6)}:{p:1,m:d.pick([-1,-2,-3,.5,-.5]),b:d.nz(-6,7)}; x=kind==='readX'?d.nz(-7,7):d.nz(-6,6); }
@@ -958,13 +976,13 @@ function genGraph(d,t,k){
   const y=val(R,x); if(!inside(y)||!Number.isInteger(y)) return null;
   return { kind, R, x, view, sig:sigOf(kind,R,x) };
 }
-function genRules(d,t,k){
+function genRules(d,t,k,L){
   let R,xs,opts; const build=k%2===1;
-  if(t===0){ R=k%4<2?{p:1,m:d.int(2,9),b:0}:{p:1,m:1,b:d.int(2,12)}; xs=count(1,5); }
-  else if(t===1){ R={p:1,m:d.int(2,7),b:d.nz(-9,10)}; const s=d.int(-2,3); xs=count(s,s+4); }
+  if(t===0){ R=k%4<2?{p:1,m:d.int(2,up(L,9)),b:0}:{p:1,m:1,b:d.int(2,up(L,12))}; xs=count(1,5); }
+  else if(t===1){ R={p:1,m:d.int(2,up(L,7)),b:d.nz(L.below?-9:1,up(L,10))}; const s=d.int(L.below?-2:0,3); xs=count(s,s+4); }
   else if(k%3===0){ R={p:2,m:d.pick([1,1,2,3]),b:d.int(-6,9)}; xs=count(0,5); }
   else if(k%3===1){ R={p:1,m:d.pick([.5,-.5]),b:d.int(-6,10)}; const s=2*d.int(-1,2); xs=count(0,4).map(i=>s+2*i); }
-  else { R={p:1,m:-d.int(2,6),b:d.int(-5,20)}; const s=d.int(-2,2); xs=count(s,s+4); }
+  else { R={p:1,m:-d.int(2,up(L,6)),b:d.int(-5,up(L,20))}; const s=d.int(-2,2); xs=count(s,s+4); }
   if(build){
     if(t===0){ const {m,b}=R, a=m>1?m:b; const pool=[{p:1,m:a,b:0},{p:1,m:1,b:a},{p:1,m:a+1,b:0},{p:1,m:1,b:a+1},{p:1,m:Math.max(2,a-1),b:0},{p:1,m:1,b:m>1?m*1+2:a+2}].filter(o=>!sameRule(o,R)); const uniq=pool.filter((o,i)=>pool.findIndex(q=>sameRule(o,q))===i); opts=d.shuffle([R,...d.shuffle(uniq).slice(0,3)]); }
     return { kind:'rule', R, xs, options:opts, sig:sigOf('rule',R) };
@@ -972,16 +990,16 @@ function genRules(d,t,k){
   const later=d.shuffle(R.p===2?[3,4,5]:[2,3,4]), blanks=t===0?['y'+later[0]]:[(R.p===2?'y':'x')+later[0],'y'+later[1]].sort((a,b)=>a[1]-b[1]);
   return { kind:'missing', R, xs, blanks, sig:sigOf('missing',R) };
 }
-function genStories(d,t,k){
+function genStories(d,t,k,L){
   const skins=Object.keys(STORY_WORDS), skin=skins[k%skins.length]; let R,x,ask,kind='up';
-  if(t===0){ ask=k%3===2?'x':'y'; x=d.int(2,9); if(k%2) R={p:1,m:d.int(2,9),b:0}; else { kind='one'; R={p:1,m:1,b:d.int(3,15)}; } }
-  else if(t===1){ ask=['y','x','m','b'][k%4]; R={p:1,m:d.int(2,9),b:d.int(2,15)}; x=d.int(2,9); if(skin==='vet') R.b=5*d.int(1,6); }
+  if(t===0){ ask=k%3===2?'x':'y'; x=d.int(2,up(L,9)); if(k%2) R={p:1,m:d.int(2,up(L,9)),b:0}; else { kind='one'; R={p:1,m:1,b:d.int(3,up(L,15))}; } }
+  else if(t===1){ ask=['y','x','m','b'][k%4]; R={p:1,m:d.int(2,up(L,9)),b:d.int(2,up(L,15))}; x=d.int(2,up(L,9)); if(skin==='vet') R.b=5*d.int(1,6); }
   else {
     const c=k%6;
-    if(c===3||c===4){ const m=d.int(2,5), close=d.int(1,4), at=d.int(2,8), b2=d.int(1,8), A={p:1,m,b:b2+close*at}, B={p:1,m:m+close,b:b2}; x=c===3?at:at+d.int(1,4); return { kind:'compare', skin, R:A, R2:B, x, ask:c===3?'tie':'diff', sig:sigOf(skin,A,B,x) }; }
-    if(c===0||c===5){ kind='square'; R={p:2,m:skin==='rocket'?5:d.pick([1,2,3]),b:d.int(1,12)}; x=d.int(2,7); ask=c===0?'y':'x'; }
-    else if(c===1){ kind='down'; x=d.int(3,9); const m=d.int(2,8); R={p:1,m:-m,b:m*x+d.int(2,15)}; ask=k%4<2?'y':'x'; }
-    else { kind='half'; R={p:1,m:.5,b:d.int(2,9)}; x=d.int(3,12); ask=k%4<2?'y':'x'; }
+    if(c===3||c===4){ const m=d.int(2,5), close=d.int(1,4), at=d.int(2,up(L,8)), b2=d.int(1,8), A={p:1,m,b:b2+close*at}, B={p:1,m:m+close,b:b2}; x=c===3?at:at+d.int(1,4); return { kind:'compare', skin, R:A, R2:B, x, ask:c===3?'tie':'diff', sig:sigOf(skin,A,B,x) }; }
+    if(c===0||c===5){ kind='square'; R={p:2,m:skin==='rocket'?5:d.pick([1,2,3]),b:d.int(1,12)}; x=d.int(2,up(L,7)); ask=c===0?'y':'x'; }
+    else if(c===1){ kind='down'; x=d.int(3,up(L,9)); const m=d.int(2,up(L,8)); R={p:1,m:-m,b:m*x+d.int(2,15)}; ask=k%4<2?'y':'x'; }
+    else { kind='half'; R={p:1,m:.5,b:d.int(2,9)}; x=d.int(3,up(L,12)); ask=k%4<2?'y':'x'; }
   }
   return { kind:'story', skin, story:kind, R, x, ask, sig:sigOf(skin,kind,R,x) };
 }
@@ -1045,16 +1063,15 @@ const MODULES = [
   { id:'rules',   name:'Discover the rule', icon:'table-2',           blurb:'Find the pattern hiding in a table.', make:genRules },
   { id:'stories', name:'Real-world stories', icon:'message-square-text', blurb:'Find the start and the rate in a story.', make:genStories }
 ];
-const tierOf = k => TIERS.findIndex(t=>k<=t.to);
 
-/* Build all 200. A Set of fingerprints per module refuses repeats and rolls again. */
-function buildBank(){
+/* Build all 200 for one DIFFICULTY setting. A Set of fingerprints per module refuses repeats and rolls again. */
+function buildBank(L=DIFFICULTY.find(l=>l.id==='standard')){
   const bank=[];
   MODULES.forEach((M,mi)=>{
     const seen=new Set();
     for(let k=1;k<=PER_MODULE;k++){
-      const id=mi*PER_MODULE+k, tier=tierOf(k); let q=null;
-      for(let tries=0; tries<2000&&!q; tries++){ const r=M.make(dice(SEED+id*7919+tries*104729),tier,k); if(r&&!seen.has(r.sig)) q=r; }
+      const id=mi*PER_MODULE+k, tier=L.tiers.findIndex(to=>k<=to); let q=null;
+      for(let tries=0; tries<2000&&!q; tries++){ const r=M.make(dice(L.seed+id*7919+tries*104729),tier,k,L); if(r&&!seen.has(r.sig)) q=r; }
       if(!q) throw new Error(`No new problem left for #${id}. Widen the number ranges in ${M.make.name}.`);
       seen.add(q.sig);
       bank.push({ id, k, tier, module:M.id, kind:q.kind, sig:q.sig, ...T[q.kind](q.story?{...q,kind:q.story}:q) });
@@ -1578,24 +1595,28 @@ const learn=(()=>{
    Progress lives in localStorage by problem id:
      1 = tried, 2 = solved after opening the full solution, 3 = solved
    ===================================================================== */
-const BANK = buildBank();
+let LEVEL = DIFFICULTY.find(l=>l.id===store.data.difficulty)||DIFFICULTY.find(l=>l.id==='standard');
+const banks = {}, bankFor = L => banks[L.id]??=buildBank(L);          // each set is built the first time it is needed
+let BANK = bankFor(LEVEL);
 const practice=(()=>{
-  const done={...(store.data.practice||{})}, at={...(store.data.at||{})};
+  const placeKey=()=>LEVEL.id==='standard'?'at':'at-'+LEVEL.id;
+  let done={...(store.data[LEVEL.save]||{})}, at={...(store.data[placeKey()]||{})};
   let mod=MODULES.some(m=>m.id===store.data.module)?store.data.module:MODULES[0].id, P, level, tab, solved, draft, picked, st, tries, wrongPick, shape=1;
   const pic=picture($('p-vis'),$('p-table')), list=m=>BANK.filter(p=>p.module===m), solvedIn=m=>list(m).filter(p=>done[p.id]>=2).length;
-  const mark=s=>{ if((done[P.id]||0)>=s) return; done[P.id]=s; store.set('practice',done); heads(); };
+  const mark=s=>{ if((done[P.id]||0)>=s) return; done[P.id]=s; store.set(LEVEL.save,done); heads(); };
 
   function heads(){
-    $('p-total').textContent=`${BANK.filter(p=>done[p.id]>=2).length} of ${BANK.length} solved`;
+    $('p-total').textContent=`${BANK.filter(p=>done[p.id]>=2).length} of ${BANK.length} solved on ${LEVEL.name}. ${LEVEL.note}`;
+    $('p-diff').innerHTML=DIFFICULTY.map(l=>`<button type="button" data-l="${l.id}" aria-pressed="${l===LEVEL}">${l.name}</button>`).join('');
     $('p-tabs').innerHTML=MODULES.map(m=>{ const own=list(m.id), a=own.filter(p=>done[p.id]===3).length, b=own.filter(p=>done[p.id]===2).length; return `<button class="tab" data-m="${m.id}" aria-pressed="${m.id===mod}" title="${m.blurb}"><span class="hd">${icon(m.icon)}<span>${a+b}/${own.length}</span></span>${m.name}<span class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="${own.length}" aria-valuenow="${a+b}" aria-label="${m.name} solved"><i style="width:${a/own.length*100}%"></i><i style="width:${b/own.length*100}%"></i></span></button>`; }).join('');
-    $('p-grid').innerHTML=TIERS.map((t,ti)=>`<div><h3>${t.name}</h3><div>${list(mod).filter(p=>p.tier===ti).map(p=>`<button class="cellb s${done[p.id]||0}" data-id="${p.id}" aria-current="${P&&p.id===P.id}" aria-label="Problem ${p.id}${done[p.id]>=2?', solved':done[p.id]?', tried':''}">${p.id}</button>`).join('')}</div></div>`).join('');
+    $('p-grid').innerHTML=TIERS.map((t,ti)=>`<div><h3>${t}</h3><div>${list(mod).filter(p=>p.tier===ti).map(p=>`<button class="cellb s${done[p.id]||0}" data-id="${p.id}" aria-current="${P&&p.id===P.id}" aria-label="Problem ${p.id}${done[p.id]>=2?', solved':done[p.id]?', tried':''}">${p.id}</button>`).join('')}</div></div>`).join('');
   }
   function open(id){
-    P=BANK[id-1]; mod=P.module; at[mod]=id; store.set('at',at); store.set('module',mod);
+    P=BANK[id-1]; mod=P.module; at[mod]=id; store.set(placeKey(),at); store.set('module',mod);
     level=0; tab=0; solved=false; tries=0; picked=null; wrongPick=[]; st=null; draft=P.answer.type==='point'?[[0,0]]:P.answer.type==='line'?[[-2,0],[2,0]]:null;
     if(P.answer.type==='line'&&P.visualData.view.x0===0) draft=[[1,1],[4,1]];
     heads(); $('p-q').innerHTML=P.prompt; $('p-say').innerHTML=''; $('p-help').hidden=true;
-    $('p-meta').innerHTML=`<span class="mono">#${P.id}</span><span class="tag">${TIERS[P.tier].name}</span>${done[P.id]>=2?`<span class="ok">${icon('check')}Solved before</span>`:''}`;
+    $('p-meta').innerHTML=`<span class="mono">#${P.id}</span><span class="tag">${TIERS[P.tier]}</span>${done[P.id]>=2?`<span class="ok">${icon('check')}Solved before</span>`:''}`;
     pic.load(P.visualData,{ draft, live:P.answer.type==='cells', onDraft:()=>{ if(!solved) $('p-say').innerHTML=''; } });
     shape=1; control(); acts(); reveal($('p-tabs'));
   }
@@ -1665,11 +1686,14 @@ const practice=(()=>{
     else if(d.o!==undefined){ picked=+d.o; $('p-ans').querySelectorAll('.opt').forEach((x,i)=>{ if(!x.disabled) x.classList.toggle('sel',i===picked); }); }
     else if(d.p){ shape=+d.p; $('p-ans').querySelectorAll('[data-p]').forEach(x=>x.setAttribute('aria-pressed',x===b)); $('shape').innerHTML=(shape===2?'x²':'x')+'&nbsp;+'; } });
   const module=m=>{ mod=m; open(at[m]||(list(m).find(p=>!(done[p.id]>=2))||list(m)[0]).id); };
+  /* Switch sets. She stays in the same module and returns to where she left off in that set. */
+  function difficulty(id){ if(id===LEVEL.id) return; LEVEL=DIFFICULTY.find(l=>l.id===id); store.set('difficulty',id); BANK=bankFor(LEVEL); done={...(store.data[LEVEL.save]||{})}; at={...(store.data[placeKey()]||{})}; module(mod); }
+  $('p-diff').onclick=e=>{ const id=e.target.closest('button')?.dataset.l; if(id){ difficulty(id); $('p-diff').querySelector(`[data-l="${id}"]`).focus({preventScroll:true}); } };
   $('p-tabs').onclick=e=>{ const b=e.target.closest('button'); if(b) module(b.dataset.m); };
   $('p-grid').onclick=e=>{ const b=e.target.closest('button'); if(b) open(+b.dataset.id); };
   $('p-all').onclick=e=>{ const g=$('p-grid'); g.hidden=!g.hidden; e.currentTarget.setAttribute('aria-expanded',!g.hidden); };
   module(mod);
-  return { show:pic.redraw, module, open:id=>open(id) };
+  return { show:pic.redraw, module, difficulty, open:id=>open(id) };
 })();
 
 /* =====================================================================
